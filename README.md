@@ -5,9 +5,16 @@ p2p communication through Moodle profile description fields with local encryptio
 ## How to run
 
     cd /mnt/lab/projects/moodle-test
-    .venv/bin/python crypto.py          # crypto self-test
-    .venv/bin/python groupchat.py --init  # interactive setup (creates config.json)
-    .venv/bin/python groupchat.py         # run the chat
+    ./launch.sh
+
+first time it'll ask you to install the firefox extension:
+1. open firefox, go to `about:debugging#/runtime/this-firefox`
+2. click "Load Temporary Add-on..."
+3. select the `extension/manifest.json` file from this folder
+
+you gotta do that every time you restart firefox, it's temporary. once it's loaded just log into moodle and run launch.sh again — it grabs your session cookie automatically.
+
+after that it's just type messages and hit enter. `/help` for commands.
 
 ## Architecture
 
