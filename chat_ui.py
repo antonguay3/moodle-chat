@@ -119,23 +119,33 @@ class ChatApp:
         # Group setup: invite or create
         console.print()
         console.print("Do you have a shared invite from your group?")
-        console.print("[dim](paste it, or press Enter to create a new group)[/]")
+        console.print("[dim]format: <owner_id> <key>  (press Enter to create a new group)[/]")
         invite = console.input("[bold]Invite: [/]").strip()
 
         if invite:
+            # Invite format: "<owner_id> <key>" — roster comes from their profile
             try:
                 args = invite.split()
                 if len(args) != 2:
                     raise ValueError
-                participants = [int(x.strip()) for x in args[0].split(",") if x.strip()]
+                owner_id = int(args[0])
                 key = key_from_human(args[1])
-                if self.my_id not in participants:
-                    participants.append(self.my_id)
+                console.print(f"[dim]Fetching roster from user {owner_id}...[/]")
+                fetched = self.fetch_roster(owner_id, key)
+                if fetched is None:
+                    console.print("[red]Couldn't decrypt a roster from that profile.[/]")
+                    console.print("[dim]Creating a new group instead.[/]")
+                    participants, key = self._create_group()
+                else:
+                    participants = fetched
             except Exception:
                 console.print("[red]Couldn't parse the invite. Creating a new group instead.[/]")
                 participants, key = self._create_group()
         else:
             participants, key = self._create_group()
+
+        if self.my_id not in participants:
+            participants.append(self.my_id)
 
         config = {
             "base_url": base_url,
@@ -163,8 +173,9 @@ class ChatApp:
         if self.my_id not in participants:
             participants.append(self.my_id)
         key = generate_key()
-        console.print("\n[bold]New group created. Share this invite with your group:[/]")
-        console.print(f"  [cyan]{','.join(map(str, participants))} {key_to_human(key)}[/]")
+        console.print("\n[bold]New group created.[/]")
+        console.print(f"Group key: [cyan]{key_to_human(key)}[/]")
+        console.print("[dim]After setup, run /share to publish the roster — friends join with your ID + this key.[/]")
         return participants, key
 
     # ---------- runtime ----------
@@ -241,6 +252,32 @@ class ChatApp:
         if len(self.messages) > 100:
             self.messages = self.messages[-100:]
 
+    def publish_roster(self):
+        """Write encrypted roster of participant IDs to own description.
+
+        Format: R:<id>,<id>,<id> — encrypted with the group key so the admin
+        only sees ciphertext. Anyone with the key can refresh it.
+        """
+        roster = "R:" + ",".join(str(pid) for pid in sorted(self.participants))
+        token = encrypt(roster, self.key)
+        self.client.write_description(token)
+
+    def fetch_roster(self, owner_id: int, key: bytes) -> list[int] | None:
+        """Read owner's description, decrypt, parse roster. None on failure."""
+        desc = self.client.read_description(owner_id)
+        if not desc or not is_token(desc):
+            return None
+        try:
+            payload = decrypt(desc, key)
+        except ValueError:
+            return None
+        if not payload.startswith("R:"):
+            return None
+        try:
+            return [int(x.strip()) for x in payload[2:].split(",") if x.strip()]
+        except ValueError:
+            return None
+
     def run(self):
         """Main chat loop."""
         self.load_group()
@@ -249,12 +286,10 @@ class ChatApp:
             return
         self.running = True
 
-        invite = f"{','.join(map(str, self.participants))} {key_to_human(self.key)}"
-
         console.print(Panel(
             f"[bold]Connected as user {self.my_id}[/]\n"
             f"Group: {len(self.participants)} participants\n"
-            f"Type a message to send. /share shows the invite. /help for commands.",
+            f"Type a message to send. /help for commands.",
             title="Moodle Groupchat",
             border_style="green"
         ))
@@ -283,7 +318,7 @@ class ChatApp:
 
             # Commands
             if user_input.startswith("/"):
-                self.handle_command(user_input, invite)
+                self.handle_command(user_input)
                 continue
 
             # Send message
@@ -297,7 +332,7 @@ class ChatApp:
             # Jitter: random sleep to avoid bot-like request patterns
             time.sleep(random.uniform(0.5, 2.0))
 
-    def handle_command(self, cmd: str, invite: str):
+    def handle_command(self, cmd: str):
         """Process slash commands."""
         parts = cmd.split(maxsplit=2)
         command = parts[0].lower()
@@ -306,25 +341,64 @@ class ChatApp:
             self.running = False
 
         elif command == "/share":
-            console.print(f"[bold]Share this invite with your group:[/]")
-            console.print(f"  [cyan]{invite}[/]")
+            try:
+                self.publish_roster()
+            except Exception as e:
+                console.print(f"[red]Couldn't publish roster: {e}[/]")
+                return
+            console.print("[green]✓ Roster published to your profile (encrypted).[/]")
+            console.print("Give your friend:")
+            console.print(f"  your user ID: [cyan]{self.my_id}[/]")
+            console.print(f"  the key:      [cyan]{key_to_human(self.key)}[/]")
+            console.print("They run: [dim]/join <your_id> <key>[/]")
 
         elif command == "/key":
             console.print(f"Key: [cyan]{key_to_human(self.key)}[/]")
 
+        elif command == "/join":
+            if len(parts) < 3:
+                console.print("[yellow]Usage: /join <owner_id> <key>[/]")
+                console.print("[dim](the owner runs /share first, then gives you their ID + key)[/]")
+                return
+            try:
+                owner_id = int(parts[1])
+                key = key_from_human(parts[2])
+            except ValueError:
+                console.print("[red]Bad ID or key format.[/]")
+                return
+            console.print(f"[dim]Fetching roster from user {owner_id}...[/]")
+            roster = self.fetch_roster(owner_id, key)
+            if roster is None:
+                console.print("[red]Couldn't decrypt a roster from that profile.[/]")
+                console.print("[dim](check the ID and key — and that they ran /share)[/]")
+                return
+            if self.my_id not in roster:
+                roster.append(self.my_id)
+            self.participants = roster
+            self.key = key
+            self.config["participants"] = roster
+            self.config["key"] = key.hex()
+            save_config(self.config, str(self.config_path))
+            self.seen_tokens.clear()
+            console.print(f"[green]✓ Joined group with {len(roster)} participants: {roster}[/]")
+            # Republish roster including ourselves so the next joiner gets the full list
+            try:
+                self.publish_roster()
+                console.print("[dim]Roster refreshed with you included.[/]")
+            except Exception:
+                console.print("[yellow](couldn't refresh the roster on your profile)[/]")
+
         elif command == "/rotate":
             new_key = generate_key()
-            # Re-encrypt last message with new key (proves we have the group)
-            if self.messages:
-                _, _, last_msg = self.messages[-1]
-                token = encrypt(last_msg, new_key)
-                self.client.write_description(token)
             self.key = new_key
             self.config["key"] = new_key.hex()
             save_config(self.config, str(self.config_path))
-            new_invite = f"{','.join(map(str, self.participants))} {key_to_human(new_key)}"
-            console.print("[green]Key rotated![/] Share the new invite:")
-            console.print(f"  [cyan]{new_invite}[/]")
+            try:
+                self.publish_roster()
+            except Exception:
+                pass
+            console.print("[green]Key rotated! Roster republished with the new key.[/]")
+            console.print("[yellow]Give existing members the new key so they can /join again.[/]")
             console.print("[yellow]Old messages can't be decrypted with the new key.[/]")
 
         elif command == "/whois":
@@ -352,9 +426,11 @@ class ChatApp:
         elif command == "/help":
             console.print(Panel(
                 "[bold]Commands:[/]\n"
-                "  /share           — show the invite string to share\n"
+                "  /share           — publish encrypted roster to your profile\n"
+                "                     (give a friend your ID + key, they /join)\n"
+                "  /join <id> <key> — join the group of user <id>\n"
                 "  /key             — show the group key\n"
-                "  /rotate          — new key (re-share the invite after)\n"
+                "  /rotate          — new key (members must /join again)\n"
                 "  /whois <user>    — look up a user ID by username\n"
                 "  /clear           — clear your profile description\n"
                 "  /quit            — exit\n"

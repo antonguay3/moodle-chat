@@ -19,12 +19,14 @@ after that it's just type messages and hit enter. `/help` for commands.
 ## Setting up a group
 
 first run asks you for either:
-- a **shared invite** from your group (paste it), or
-- participant IDs — it makes a fresh key and shows you an invite string to share
+- a **shared invite** (`<owner_id> <key>`) from someone already in the group
+- nothing — it makes a fresh key and you pick the participant IDs yourself
 
-the invite is just `ids key`, like `1722,1714 ABCD-EFGH-...`. share it out of band
-(whatsapp, in person...) — never on moodle. the other person pastes it into setup and
-you're chatting. `/share` shows it again anytime.
+joining works like this: the owner runs `/share`, which writes the encrypted
+roster of everyone's IDs to their profile description. the friend gets the
+owner's user ID + the key out of band (whatsapp, in person...) and runs
+`/join <owner_id> <key>` — the tool decrypts the roster and pulls in all the
+members automatically. no typing 30 IDs. the admin just sees ciphertext.
 
 ## Architecture
 
