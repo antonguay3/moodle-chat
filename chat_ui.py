@@ -315,14 +315,35 @@ class ChatApp:
         
         elif command == "/join":
             if len(parts) < 2:
-                console.print("[yellow]Usage: /join <room_name>[/]")
+                console.print("[yellow]Usage:[/]")
+                console.print("  /join <room_name>              — switch to a room you already have")
+                console.print("  /join <room_name> <ids> <key>  — import a room someone shared with you")
                 return
             room_name = parts[1]
             if room_name in self.rooms:
                 self.current_room = room_name
                 console.print(f"[green]Joined room: {room_name}[/]")
+            elif len(parts) >= 3:
+                # Import: /join <name> <ids comma-sep> <key>
+                try:
+                    args = parts[2].split()
+                    if len(args) != 2:
+                        raise ValueError("need exactly 2 args")
+                    participants = [int(x.strip()) for x in args[0].split(",") if x.strip()]
+                    key = key_from_human(args[1])
+                except Exception:
+                    console.print("[red]Usage: /join <room_name> <ids comma-sep> <key>[/]")
+                    return
+                self.rooms[room_name] = Room(room_name, participants, key.hex())
+                self.current_room = room_name
+                self.config.setdefault("rooms", {})[room_name] = {
+                    "participants": participants,
+                    "key": key.hex(),
+                }
+                save_config(self.config, str(self.config_path))
+                console.print(f"[green]Imported room '{room_name}' with {len(participants)} participants.[/]")
             else:
-                console.print(f"[red]Room '{room_name}' not found. Use /new to create it.[/]")
+                console.print(f"[red]Room '{room_name}' not found. If someone shared it with you, use /join <name> <ids> <key>.[/]")
         
         elif command == "/new":
             if len(parts) < 3:
@@ -343,7 +364,7 @@ class ChatApp:
             save_config(self.config, str(self.config_path))
             
             console.print(f"[green]Created room '{room_name}'[/]")
-            console.print(f"Share this key: [cyan]{key_to_human(key)}[/]")
+            console.print(f"Share with your group: [cyan]/join {room_name} {','.join(map(str, participants))} {key_to_human(key)}[/]")
         
         elif command == "/key":
             if self.current_room and self.current_room in self.rooms:
@@ -395,6 +416,7 @@ class ChatApp:
             console.print(Panel(
                 "[bold]Commands:[/]\n"
                 "  /join <name>       — switch to a room\n"
+                "  /join <n> <ids> <key> — import a room someone shared\n"
                 "  /new <name> <ids>  — create a new room (comma-sep participant IDs)\n"
                 "  /whois <username>  — look up a user's ID by username\n"
                 "  /key               — show current room's key\n"
