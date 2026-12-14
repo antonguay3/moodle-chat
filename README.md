@@ -18,10 +18,9 @@ after that it's just type messages and hit enter. `/help` for commands.
 
 ## Setting up a group
 
-first run asks you for either: a **shared invite** (`<owner_id> <key>`) from someone already in the group
-**nothing** it makes a fresh key and you pick the participant IDs yourself
+first run asks you for either: a **shared invite** (`<owner_id> <key>`) from someone already in the group or leave empty to make a fresh key and pick the participant IDs.
 
-joining works like this: the owner runs `/share`, which writes the encrypted
+Joining works like this: the owner runs `/share`, which writes the encrypted
 roster of everyone's IDs to their profile description. the friend gets the owner's user ID + the key out of band and runs `/join <owner_id> <key>` the tool decrypts the roster and pulls in all the members automatically.
 
 ## Architecture
