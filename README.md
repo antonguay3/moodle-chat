@@ -12,7 +12,7 @@ first time it'll ask you to install the firefox extension:
 2. click "Load Temporary Add-on..."
 3. select the `extension/manifest.json` file from this folder
 
-you gotta do that every time you restart firefox, it's temporary. once it's loaded just log into moodle and run launch.sh again — it grabs your session cookie automatically.
+you gotta do that every time you restart firefox, it's temporary. once it's loaded just log into moodle and run launch.sh again, it grabs your session cookie automatically.
 
 after that it's just type messages and hit enter. `/help` for commands.
 
